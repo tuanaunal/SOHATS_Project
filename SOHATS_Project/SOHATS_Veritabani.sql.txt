@@ -1,0 +1,291 @@
+USE master;
+GO
+
+-- Eğer daha önce varsa silip sıfırdan oluşturur (Hata almamak için)
+IF EXISTS (SELECT name FROM sys.databases WHERE name = N'SOHATS')
+    DROP DATABASE SOHATS;
+GO
+
+CREATE DATABASE SOHATS;
+GO
+
+USE SOHATS;
+GO
+
+-- ==========================================
+-- 1. TABLOLARIN OLUŞTURULMASI
+-- ==========================================
+
+-- Kullanıcı Tablosu (Sonradan eklenen sütunlar dahil edildi)
+CREATE TABLE kullanici (
+    kullaniciID INT PRIMARY KEY IDENTITY(1,1),
+    kullaniciAd NVARCHAR(50),
+    sifre NVARCHAR(20),
+    yetki NVARCHAR(10),
+    ad NVARCHAR(50),
+    soyad NVARCHAR(50),
+    tcno CHAR(11),
+    tel NVARCHAR(15),
+    adres NVARCHAR(250),
+    dogumyeri NVARCHAR(50),
+    dogumtarihi DATE,
+    isebaslama DATE,
+    maas DECIMAL(10,2),
+    -- Sonradan eklenen sütunlar buraya entegre edildi:
+    babaadi NVARCHAR(50),
+    anneadi NVARCHAR(50),
+    gsm NVARCHAR(20),
+    unvan NVARCHAR(50),
+    cinsiyet NVARCHAR(10),
+    medenihal NVARCHAR(20),
+    kangrubu NVARCHAR(10),
+    poliklinikID INT -- Doktorları polikliniklere bağlamak için
+);
+
+CREATE TABLE poliklinik (
+    poliklinikID INT PRIMARY KEY IDENTITY(1,1),
+    poliklinikAdi NVARCHAR(100),
+    durum BIT DEFAULT 1,
+    aciklama NVARCHAR(250)
+);
+
+CREATE TABLE hasta (
+    dosyaNo INT PRIMARY KEY IDENTITY(1,1),
+    tcno CHAR(11) UNIQUE,
+    ad NVARCHAR(50),
+    soyad NVARCHAR(50),
+    dogumyeri NVARCHAR(50),
+    dogumtarihi DATE,
+    babaadi NVARCHAR(50),
+    anneadi NVARCHAR(50),
+    cinsiyet CHAR(1), -- E veya K
+    medenihal NVARCHAR(10),
+    kangrubu NVARCHAR(10),
+    adres NVARCHAR(250),
+    tel NVARCHAR(15),
+    kurumadi NVARCHAR(100),
+    kurumsicilno NVARCHAR(50),
+    yakintel NVARCHAR(15),
+    yakinkurumsicilno NVARCHAR(50),
+    yakinkurumadi NVARCHAR(100)
+);
+
+CREATE TABLE sevk (
+    sevkTarihi DATETIME,
+    dosyaNo INT,
+    poliklinik NVARCHAR(100),
+    saat CHAR(5),
+    siraNo INT,
+    yapilanIslem NVARCHAR(50),
+    drKod INT,
+    miktar INT DEFAULT 1,
+    birimFiyat DECIMAL(10,2),
+    toplamTutar DECIMAL(10,2),
+    taburcu BIT DEFAULT 0, -- 1: Taburcu, 0: Yatış
+    
+    CONSTRAINT PK_sevk PRIMARY KEY (sevkTarihi, dosyaNo)
+);
+
+CREATE TABLE islem (
+    islemID INT PRIMARY KEY IDENTITY(1,1),
+    dosyaNo INT,
+    sevkTarihi DATETIME,
+    islemAdi NVARCHAR(100),
+    drKod INT,
+    miktar INT,
+    birimFiyat DECIMAL(10,2),
+    
+    CONSTRAINT FK_islem_sevk FOREIGN KEY (sevkTarihi, dosyaNo) 
+    REFERENCES sevk(sevkTarihi, dosyaNo) ON DELETE CASCADE
+);
+
+CREATE TABLE cikis (
+    cikisID INT PRIMARY KEY IDENTITY(1,1),
+    dosyaNo INT,
+    sevkTarihi DATETIME,
+    cikisSaati DATETIME,
+    toplamTutar DECIMAL(10,2),
+    
+    CONSTRAINT FK_cikis_sevk FOREIGN KEY (sevkTarihi, dosyaNo) 
+    REFERENCES sevk(sevkTarihi, dosyaNo)
+);
+GO
+
+-- ==========================================
+-- 2. SAKLI YORDAMLAR (STORED PROCEDURES)
+-- ==========================================
+
+CREATE PROCEDURE insert_kullanici
+    @kullaniciAd NVARCHAR(50), @sifre NVARCHAR(20), @yetki NVARCHAR(10),
+    @ad NVARCHAR(50), @soyad NVARCHAR(50), @tcno CHAR(11), @tel NVARCHAR(15), 
+    @adres NVARCHAR(250), @dogumyeri NVARCHAR(50), @dogumtarihi DATE, 
+    @isebaslama DATE, @maas DECIMAL(10,2)
+AS
+BEGIN
+    INSERT INTO kullanici (kullaniciAd, sifre, yetki, ad, soyad, tcno, tel, adres, dogumyeri, dogumtarihi, isebaslama, maas)
+    VALUES (@kullaniciAd, @sifre, @yetki, @ad, @soyad, @tcno, @tel, @adres, @dogumyeri, @dogumtarihi, @isebaslama, @maas)
+END;
+GO
+
+CREATE PROCEDURE insert_hasta
+    @tcno CHAR(11), @ad NVARCHAR(50), @soyad NVARCHAR(50), @dogumyeri NVARCHAR(50),
+    @dogumtarihi DATE, @babaadi NVARCHAR(50), @anneadi NVARCHAR(50), @cinsiyet CHAR(1),
+    @medenihal NVARCHAR(10), @kangrubu NVARCHAR(10), @adres NVARCHAR(250), @tel NVARCHAR(15),
+    @kurumadi NVARCHAR(100), @kurumsicilno NVARCHAR(50), @yakintel NVARCHAR(15),
+    @yakinkurumsicilno NVARCHAR(50), @yakinkurumadi NVARCHAR(100)
+AS
+BEGIN
+    INSERT INTO hasta (tcno, ad, soyad, dogumyeri, dogumtarihi, babaadi, anneadi, cinsiyet, medenihal, kangrubu, adres, tel, kurumadi, kurumsicilno, yakintel, yakinkurumsicilno, yakinkurumadi)
+    VALUES (@tcno, @ad, @soyad, @dogumyeri, @dogumtarihi, @babaadi, @anneadi, @cinsiyet, @medenihal, @kangrubu, @adres, @tel, @kurumadi, @kurumsicilno, @yakintel, @yakinkurumsicilno, @yakinkurumadi)
+END;
+GO
+
+CREATE PROCEDURE insert_poliklinik
+    @poliklinikAdi NVARCHAR(100), @durum BIT, @aciklama NVARCHAR(250)
+AS
+BEGIN
+    INSERT INTO poliklinik (poliklinikAdi, durum, aciklama)
+    VALUES (@poliklinikAdi, @durum, @aciklama)
+END;
+GO
+
+CREATE PROCEDURE insert_sevk
+    @sevkTarihi DATETIME, @dosyaNo INT, @poliklinik NVARCHAR(100), @saat CHAR(5),
+    @siraNo INT, @yapilanIslem NVARCHAR(50), @drKod INT, @miktar INT, @birimFiyat DECIMAL(10,2), @toplamTutar DECIMAL(10,2)
+AS
+BEGIN
+    INSERT INTO sevk (sevkTarihi, dosyaNo, poliklinik, saat, siraNo, yapilanIslem, drKod, miktar, birimFiyat, toplamTutar)
+    VALUES (@sevkTarihi, @dosyaNo, @poliklinik, @saat, @siraNo, @yapilanIslem, @drKod, @miktar, @birimFiyat, @toplamTutar)
+END;
+GO
+
+CREATE PROCEDURE insert_cikis
+    @dosyaNo INT, @sevkTarihi DATETIME, @cikisSaati DATETIME, @toplamTutar DECIMAL(10,2)
+AS
+BEGIN
+    INSERT INTO cikis (dosyaNo, sevkTarihi, cikisSaati, toplamTutar)
+    VALUES (@dosyaNo, @sevkTarihi, @cikisSaati, @toplamTutar);
+    UPDATE sevk SET taburcu = 1 WHERE dosyaNo = @dosyaNo AND sevkTarihi = @sevkTarihi;
+END;
+GO
+
+CREATE PROCEDURE update_kullanici
+    @kullaniciID INT, @kullaniciAd NVARCHAR(50), @sifre NVARCHAR(20), @yetki NVARCHAR(10),
+    @ad NVARCHAR(50), @soyad NVARCHAR(50), @tcno CHAR(11), @tel NVARCHAR(15), 
+    @adres NVARCHAR(250), @dogumyeri NVARCHAR(50), @dogumtarihi DATE, 
+    @isebaslama DATE, @maas DECIMAL(10,2)
+AS
+BEGIN
+    UPDATE kullanici SET 
+        kullaniciAd=@kullaniciAd, sifre=@sifre, yetki=@yetki, ad=@ad, soyad=@soyad, 
+        tcno=@tcno, tel=@tel, adres=@adres, dogumyeri=@dogumyeri, dogumtarihi=@dogumtarihi,
+        isebaslama=@isebaslama, maas=@maas
+    WHERE kullaniciID = @kullaniciID
+END;
+GO
+
+CREATE PROCEDURE update_hasta
+    @dosyaNo INT, @tcno CHAR(11), @ad NVARCHAR(50), @soyad NVARCHAR(50), @dogumyeri NVARCHAR(50),
+    @dogumtarihi DATE, @babaadi NVARCHAR(50), @anneadi NVARCHAR(50), @cinsiyet CHAR(1),
+    @medenihal NVARCHAR(10), @kangrubu NVARCHAR(10), @adres NVARCHAR(250), @tel NVARCHAR(15),
+    @kurumadi NVARCHAR(100), @kurumsicilno NVARCHAR(50), @yakintel NVARCHAR(15),
+    @yakinkurumsicilno NVARCHAR(50), @yakinkurumadi NVARCHAR(100)
+AS
+BEGIN
+    UPDATE hasta SET 
+        tcno=@tcno, ad=@ad, soyad=@soyad, dogumyeri=@dogumyeri, dogumtarihi=@dogumtarihi,
+        babaadi=@babaadi, anneadi=@anneadi, cinsiyet=@cinsiyet, medenihal=@medenihal,
+        kangrubu=@kangrubu, adres=@adres, tel=@tel, kurumadi=@kurumadi,
+        kurumsicilno=@kurumsicilno, yakintel=@yakintel, yakinkurumsicilno=@yakinkurumsicilno,
+        yakinkurumadi=@yakinkurumadi
+    WHERE dosyaNo = @dosyaNo
+END;
+GO
+
+CREATE PROCEDURE update_poliklinik
+    @poliklinikID INT, @poliklinikAdi NVARCHAR(100), @durum BIT, @aciklama NVARCHAR(250)
+AS
+BEGIN
+    UPDATE poliklinik SET 
+        poliklinikAdi=@poliklinikAdi, durum=@durum, aciklama=@aciklama
+    WHERE poliklinikID=@poliklinikID
+END;
+GO
+
+CREATE PROCEDURE update_sevk
+    @dosyaNo INT, @sevkTarihi DATETIME, @poliklinik NVARCHAR(100), @saat CHAR(5),
+    @yapilanIslem NVARCHAR(50), @drKod INT, @miktar INT, @birimFiyat DECIMAL(10,2), @toplamTutar DECIMAL(10,2)
+AS
+BEGIN
+    UPDATE sevk SET 
+        poliklinik=@poliklinik, saat=@saat, yapilanIslem=@yapilanIslem, drKod=@drKod,
+        miktar=@miktar, birimFiyat=@birimFiyat, toplamTutar=@toplamTutar
+    WHERE dosyaNo=@dosyaNo AND sevkTarihi=@sevkTarihi
+END;
+GO
+
+CREATE PROCEDURE delete_kullanici @id INT AS BEGIN DELETE FROM kullanici WHERE kullaniciID = @id END;
+GO
+CREATE PROCEDURE delete_poliklinik @id INT AS BEGIN DELETE FROM poliklinik WHERE poliklinikID = @id END;
+GO
+CREATE PROCEDURE delete_hasta @dosyaNo INT AS BEGIN DELETE FROM hasta WHERE dosyaNo = @dosyaNo END;
+GO
+CREATE PROCEDURE delete_sevk @dosyaNo INT, @tarih DATETIME AS BEGIN DELETE FROM sevk WHERE dosyaNo = @dosyaNo AND sevkTarihi = @tarih END;
+GO
+CREATE PROCEDURE dosyano_ile_bul @dosyaNo INT AS BEGIN SELECT * FROM hasta WHERE dosyaNo = @dosyaNo END;
+GO
+CREATE PROCEDURE hastaAdı_ile_bul @ad NVARCHAR(50), @soyad NVARCHAR(50) AS BEGIN SELECT * FROM hasta WHERE ad LIKE '%' + @ad + '%' AND soyad LIKE '%' + @soyad + '%' END;
+GO
+
+-- ==========================================
+-- 3. ÖRNEK VERİLERİN EKLENMESİ
+-- ==========================================
+
+-- Poliklinikler
+INSERT INTO poliklinik (poliklinikAdi, durum, aciklama) VALUES 
+('Dahiliye', 1, 'İç Hastalıkları Bölümü'),
+('KBB', 1, 'Kulak Burun Boğaz'),
+('Göz Hastalıkları', 1, 'Göz Muayene ve Tedavi'),
+('Acil Servis', 1, '7/24 Acil Müdahale'),
+('Ortopedi', 1, 'Kemik ve Eklem Hastalıkları'),
+('Çocuk Polikliniği', 1, 'Pediatri Bölümü');
+
+-- Kullanıcılar (Yönetici, Doktorlar, Personel)
+INSERT INTO kullanici (kullaniciAd, sifre, yetki, ad, soyad, tcno, tel, adres, dogumyeri, dogumtarihi, isebaslama, maas, unvan, poliklinikID) VALUES
+('admin', '1234', 'Yönetici', 'Sistem', 'Yöneticisi', '11111111111', '05551112233', 'Merkez', 'Ankara', '1980-01-01', '2020-01-01', 50000, 'Yönetici', NULL),
+('drdahiliye', '1234', 'Doktor', 'Ahmet', 'Yılmaz', '22222222222', '05051234567', 'Çankaya', 'İzmir', '1975-05-15', '2015-06-01', 45000, 'Doktor', 1),
+('drkbb', '1234', 'Doktor', 'Ayşe', 'Demir', '33333333333', '05329876543', 'Keçiören', 'İstanbul', '1982-08-20', '2018-09-10', 45000, 'Doktor', 2),
+('drgoz', '1234', 'Doktor', 'Mehmet', 'Çelik', '44444444444', '05445554433', 'Mamak', 'Bursa', '1970-03-10', '2010-02-15', 48000, 'Doktor', 3),
+('dracil', '1234', 'Doktor', 'Fatma', 'Kaya', '55555555555', '05551112222', 'Yenimahalle', 'Antalya', '1990-12-05', '2022-01-01', 42000, 'Doktor', 4),
+('sekreter1', '1234', 'Kullanıcı', 'Zeynep', 'Şahin', '66666666666', '05067778899', 'Etimesgut', 'Samsun', '1995-07-25', '2021-05-20', 25000, 'Personel', NULL);
+
+-- İşlemler (Fiyat Listesi)
+INSERT INTO islem (islemAdi, birimfiyat) VALUES
+('Genel Muayene', 500),
+('Kan Tahlili (Tam Sayım)', 250),
+('İdrar Tahlili', 150),
+('Röntgen Çekimi', 350),
+('MR Çekimi', 1500),
+('Pansuman', 100);
+
+-- Hastalar
+SET IDENTITY_INSERT hasta ON;
+
+INSERT INTO hasta (dosyaNo, tcno, ad, soyad, dogumyeri, dogumtarihi, babaadi, anneadi, cinsiyet, medenihal, kanGrubu, tel, adres, kurumsicilno, kurumadi, yakintel, yakinkurumsicilno, yakinkurumadi) VALUES
+('100', '12345678901', 'Ali', 'Vural', 'Ankara', '1985-04-23', 'Hasan', 'Emine', 'E', 'Evli', 'A Rh+', '05321112233', 'Atatürk Mah. No:1', 'SSK12345', 'SGK', '05559998877', 'YAKIN123', 'MEB'),
+('101', '23456789012', 'Selin', 'Öztürk', 'İzmir', '1992-09-09', 'Kemal', 'Ayten', 'K', 'Bekar', '0 Rh-', '05056667788', 'Cumhuriyet Cad. No:5', 'EMK54321', 'Emekli Sandığı', '05423332211', 'YAKIN456', 'EGM'),
+('102', '34567890123', 'Burak', 'Yıldız', 'Bursa', '1978-01-15', 'Osman', 'Fatma', 'E', 'Evli', 'B Rh+', '05445556677', 'Lale Sok. No:10', 'BAG98765', 'Bağkur', '05334445566', 'YAKIN789', 'Özel Sektör'),
+('103', '45678901234', 'Elif', 'Korkmaz', 'Antalya', '2000-06-30', 'Murat', 'Zehra', 'K', 'Bekar', 'AB Rh+', '05367778899', 'Gül Apt. No:3', 'GSS11223', 'Yeşil Kart', '05321110000', 'YAKIN000', 'Belediye'),
+('104', '56789012345', 'Cem', 'Yılmaz', 'İstanbul', '1980-11-11', 'Arif', 'Melahat', 'E', 'Evli', 'A Rh-', '05552223344', 'Menekşe Sit. A Blok', 'SSK99887', 'SGK', '05051231234', NULL, NULL);
+
+SET IDENTITY_INSERT hasta OFF;
+
+-- Sevkler (Hasta Geçmişi)
+INSERT INTO sevk (sevkTarihi, dosyaNo, poliklinik, saat, yapilanIslem, drKod, miktar, birimFiyat, siraNo, toplamTutar, taburcu) VALUES
+('2023-10-25', '100', 'Dahiliye', '09:00', 'Genel Muayene', 2, 1, 500, 1, 500, 1),
+('2023-10-25', '100', 'Dahiliye', '09:15', 'Kan Tahlili', 2, 1, 250, 1, 250, 1),
+('2023-10-26', '101', 'KBB', '10:30', 'Genel Muayene', 3, 1, 500, 2, 500, 0),
+('2023-10-27', '102', 'Göz Hastalıkları', '11:00', 'Göz Muayene', 4, 1, 500, 3, 500, 1),
+('2023-10-28', '103', 'Acil Servis', '23:45', 'Pansuman', 5, 1, 100, 4, 100, 1);
+
+GO
